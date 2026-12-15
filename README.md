@@ -46,6 +46,10 @@ Keep `vodka-launcher.exe` beside `vodka.exe`. Start on **Play**, choose your gam
 
 To watch the opening videos, turn off **Settings → Game & Paths → Skip Intro Movies** before starting the game.
 
+### Downloading a build from this fork
+
+Every push to `main` builds the Windows app. Open **Actions → Build Windows app**, select the latest successful run, and download its `vodka-windows-<commit>` artifact. It contains the portable `vodka-win64.zip`, the `VODKA-Setup.exe` installer and `SHA256SUMS.txt`. Artifacts are kept for 30 days. You can also start a build from the workflow's **Run workflow** button.
+
 **Go back to an older version** in **Settings → Game & Paths → Previous versions**. Select an eligible stable release from v0.4.15 onward, then confirm **Install and restart**. This changes the VODKA launcher and runtime together. Game files, saves and caches stay in place. Older launchers may ignore newer settings, so keep a copy of custom settings and shaders. Use **Check updates** to return to the latest release.
 
 ### First-person camera
