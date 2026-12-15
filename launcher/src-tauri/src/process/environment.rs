@@ -95,6 +95,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_HAPTICS",
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_LIGHTBAR",
+    "LARP_SPATIAL_AUDIO_MODE",
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
@@ -463,6 +464,10 @@ pub(super) fn build(
         return Ok(child);
     }
     ctx.play(&mut child, config);
+    child.env(
+        "LARP_SPATIAL_AUDIO_MODE",
+        launch.spatial_audio_mode.as_env_value(),
+    );
     child.args(["--console", &launch.console]);
     for (flag, value) in [
         ("--stream-budget", launch.stream_budget),

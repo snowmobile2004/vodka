@@ -218,6 +218,17 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'spatialAudioMode',
+    label: 'Spatial audio output profile',
+    description: 'Choose the game’s headphones or home-theater spatial mix. Configure Dolby Atmos or Windows Sonic for the selected output in Windows Sound settings.',
+    control: 'select',
+    choices: [
+      ['auto', 'Automatic (follow Windows device)'],
+      ['headphones', 'Headphones'],
+      ['home-theater', 'Home theater'],
+    ],
+  },
+  {
     key: 'asyncCompute',
     label: 'Async Compute Queue',
     description: 'Can improve smoothness. Turn off if your graphics driver crashes.',
@@ -509,7 +520,7 @@ export const upscalingTabFields: string[] = [
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix']
+export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix', 'spatialAudioMode']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */

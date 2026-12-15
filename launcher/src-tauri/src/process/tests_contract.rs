@@ -415,6 +415,34 @@ fn launch_and_setup_resolve_the_same_shader_pack() {
 }
 
 #[test]
+fn spatial_audio_profile_is_passed_to_the_game_and_not_shader_preparation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let config = fixture(root);
+    let play = prepare_command(&config, root, Kind::Play).unwrap();
+    assert!(play.get_envs().any(|(key, value)| {
+        key == "LARP_SPATIAL_AUDIO_MODE" && value == Some("auto".as_ref())
+    }));
+
+    for (mode, expected) in [
+        (config::SpatialAudioMode::Headphones, "headphones"),
+        (config::SpatialAudioMode::HomeTheater, "home-theater"),
+    ] {
+        let mut selected = config.clone();
+        selected.launch.spatial_audio_mode = mode;
+        let play = prepare_command(&selected, root, Kind::Play).unwrap();
+        assert!(play.get_envs().any(|(key, value)| {
+            key == "LARP_SPATIAL_AUDIO_MODE" && value == Some(expected.as_ref())
+        }));
+
+        let command = prepare_command(&selected, root, Kind::Shaders).unwrap();
+        assert!(!command
+            .get_envs()
+            .any(|(key, _)| key == "LARP_SPATIAL_AUDIO_MODE"));
+    }
+}
+
+#[test]
 fn explicit_profile_and_play_probe_have_different_guards_and_environments() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

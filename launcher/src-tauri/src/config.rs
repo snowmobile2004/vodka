@@ -48,6 +48,25 @@ pub enum PlayStationInput {
     Sdl,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpatialAudioMode {
+    #[default]
+    Auto,
+    Headphones,
+    HomeTheater,
+}
+
+impl SpatialAudioMode {
+    pub fn as_env_value(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Headphones => "headphones",
+            Self::HomeTheater => "home-theater",
+        }
+    }
+}
+
 // Read the old checkbox only when the new selection is absent. A serde
 // alias would reject configs containing both keys as a duplicate field.
 mod ds_input {
@@ -106,6 +125,7 @@ pub struct LaunchOptions {
     pub gpu_crash_diagnostics: bool,
     #[serde(flatten, with = "ds_input")]
     pub ds_input: PlayStationInput,
+    pub spatial_audio_mode: SpatialAudioMode,
     pub ds_triggers: bool,
     pub ds_trigger_strength: String,
     pub ds_lightbar: String,
@@ -145,6 +165,7 @@ impl Default for LaunchOptions {
             weather_fix: false,
             gpu_crash_diagnostics: false,
             ds_input: PlayStationInput::Auto,
+            spatial_audio_mode: SpatialAudioMode::Auto,
             ds_triggers: true,
             ds_trigger_strength: "strong".into(),
             ds_lightbar: "dynamic".into(),

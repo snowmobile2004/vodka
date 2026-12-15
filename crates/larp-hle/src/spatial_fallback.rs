@@ -9,13 +9,14 @@
 //! Try the original initializer first. On failure, check which endpoints can
 //! enumerate spatial formats and let the title select the actual format.
 //! Retry the selected endpoint in stereo, then try other active outputs in
-//! form-factor order. A failed stereo retry restores the original flag.
+//! form-factor order. The home-theater profile skips stereo retries and asks
+//! the title for its speaker mix; a failed stereo retry restores the flag.
 //!
 //! Adapted from larpcity/larp v1.3.0 (#3179 and #3794).
 
 use std::cmp::Reverse;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 /// Signature of the title's spatial audio initializer (`0x1E7_F580` on 1.0.2.1).
 ///
@@ -31,6 +32,56 @@ type SpatialInitFn =
 
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static FORCE_STEREO_ADDR: AtomicUsize = AtomicUsize::new(0);
+static OUTPUT_MODE: AtomicU8 = AtomicU8::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputMode {
+    Auto = 0,
+    Headphones = 1,
+    HomeTheater = 2,
+}
+
+impl OutputMode {
+    fn from_env() -> Self {
+        match std::env::var("LARP_SPATIAL_AUDIO_MODE") {
+            Ok(value) if value.eq_ignore_ascii_case("headphones") => Self::Headphones,
+            Ok(value) if value.eq_ignore_ascii_case("home-theater") => Self::HomeTheater,
+            Ok(value) if value.eq_ignore_ascii_case("auto") => Self::Auto,
+            Ok(value) => {
+                tracing::warn!(
+                    value,
+                    "audio: invalid spatial output mode; using automatic mode"
+                );
+                Self::Auto
+            }
+            Err(std::env::VarError::NotPresent) => Self::Auto,
+            Err(error) => {
+                tracing::warn!(%error, "audio: could not read spatial output mode; using automatic mode");
+                Self::Auto
+            }
+        }
+    }
+
+    fn headphones_flag(self, original: u32) -> u32 {
+        match self {
+            Self::Auto => original,
+            Self::Headphones => 1,
+            Self::HomeTheater => 0,
+        }
+    }
+
+    fn allows_stereo_retry(self) -> bool {
+        self != Self::HomeTheater
+    }
+}
+
+fn output_mode() -> OutputMode {
+    match OUTPUT_MODE.load(Ordering::Acquire) {
+        1 => OutputMode::Headphones,
+        2 => OutputMode::HomeTheater,
+        _ => OutputMode::Auto,
+    }
+}
 
 /// Installs the detour for [`larp_game::hooks::SpatialAudioInit`] before any
 /// title thread runs.
@@ -43,6 +94,9 @@ pub unsafe fn install(
     spec: &larp_game::hooks::SpatialAudioInit,
 ) -> Result<(), larp_loader::DetourError> {
     FORCE_STEREO_ADDR.store(base + spec.force_stereo_rva, Ordering::Release);
+    let mode = OutputMode::from_env();
+    OUTPUT_MODE.store(mode as u8, Ordering::Release);
+    tracing::info!(?mode, "audio: spatial output profile");
     // SAFETY: caller guarantees `base` matches `spec` and no title code runs yet.
     unsafe {
         larp_loader::detour(
@@ -161,6 +215,28 @@ where
     ret
 }
 
+/// Temporarily sets `*force_stereo_ptr` to `value` while calling `call`,
+/// restoring the prior value afterward.
+///
+/// # Safety
+/// If non-null, `force_stereo_ptr` must point to a valid, writable `u8`.
+unsafe fn with_force_stereo_value<F>(force_stereo_ptr: *mut u8, value: u8, call: F) -> u32
+where
+    F: FnOnce() -> u32,
+{
+    if force_stereo_ptr.is_null() {
+        return call();
+    }
+    // SAFETY: caller guarantees `force_stereo_ptr` is valid and writable.
+    let prev = unsafe { force_stereo_ptr.read_volatile() };
+    // SAFETY: as above.
+    unsafe { force_stereo_ptr.write_volatile(value) };
+    let ret = call();
+    // SAFETY: as above.
+    unsafe { force_stereo_ptr.write_volatile(prev) };
+    ret
+}
+
 unsafe extern "system" fn hook_spatial_init(
     this: *mut c_void,
     device: *mut c_void,
@@ -177,7 +253,20 @@ unsafe extern "system" fn hook_spatial_init(
     let orig: SpatialInitFn = unsafe { std::mem::transmute(orig_addr) };
 
     // SAFETY: forwarding the title's exact arguments to the original function.
-    let ret = unsafe { orig(this, device, headphones, device_changed, config) };
+    let mode = output_mode();
+    let headphones = mode.headphones_flag(headphones);
+    let ret = if mode != OutputMode::Auto {
+        let force_stereo_ptr = FORCE_STEREO_ADDR.load(Ordering::Acquire) as *mut u8;
+        // Request the selected spatial mix even if the title's previous
+        // endpoint initialization left its stereo preference set.
+        unsafe {
+            with_force_stereo_value(force_stereo_ptr, 0, || {
+                orig(this, device, headphones, device_changed, config)
+            })
+        }
+    } else {
+        unsafe { orig(this, device, headphones, device_changed, config) }
+    };
     if ret & 0xFF != 0 {
         // Said each time (the start, and each change of playback device): a
         // report of missing sounds otherwise cannot tell this path from the
@@ -391,7 +480,7 @@ mod win_probe {
             );
 
             // Same-device stereo retry if ISpatialAudioClient itself works.
-            if probe.spatial.ready() {
+            if probe.spatial.ready() && output_mode().allows_stereo_retry() {
                 let ret = unsafe {
                     retry_with_force_stereo(force_stereo_ptr, || {
                         orig(this, device, headphones, device_changed, config)
@@ -455,11 +544,24 @@ mod win_probe {
         for idx in order {
             let dev = &devices[idx];
             let info = &candidates[idx];
-            let fallback_headphones = headphones_flag_for_form_factor(info.form_factor, headphones);
+            let mode = output_mode();
+            let fallback_headphones = if mode == super::OutputMode::Auto {
+                headphones_flag_for_form_factor(info.form_factor, headphones)
+            } else {
+                mode.headphones_flag(headphones)
+            };
             let raw = dev.as_raw();
             // SAFETY: `dev` stays alive for the duration of `orig`; if the
             // title retains it, COM AddRef owns its reference.
-            let ret = unsafe { orig(this, raw, fallback_headphones, device_changed, config) };
+            let ret = if mode != super::OutputMode::Auto {
+                unsafe {
+                    super::with_force_stereo_value(force_stereo_ptr, 0, || {
+                        orig(this, raw, fallback_headphones, device_changed, config)
+                    })
+                }
+            } else {
+                unsafe { orig(this, raw, fallback_headphones, device_changed, config) }
+            };
             if ret & 0xFF != 0 {
                 tracing::info!(
                     endpoint = info.friendly_name.as_deref().unwrap_or("<unknown>"),
@@ -470,10 +572,14 @@ mod win_probe {
                 );
                 return ret;
             }
-            let stereo_ret = unsafe {
-                retry_with_force_stereo(force_stereo_ptr, || {
-                    orig(this, raw, fallback_headphones, device_changed, config)
-                })
+            let stereo_ret = if mode.allows_stereo_retry() {
+                unsafe {
+                    retry_with_force_stereo(force_stereo_ptr, || {
+                        orig(this, raw, fallback_headphones, device_changed, config)
+                    })
+                }
+            } else {
+                0
             };
             if stereo_ret & 0xFF != 0 {
                 tracing::info!(
@@ -634,6 +740,30 @@ mod tests {
         assert_eq!(headphones_flag_for_form_factor(Some(9), 1), 0);
         assert_eq!(headphones_flag_for_form_factor(Some(10), 1), 1);
         assert_eq!(headphones_flag_for_form_factor(None, 0), 0);
+    }
+
+    #[test]
+    fn output_profiles_select_game_spatial_audio_variant() {
+        assert_eq!(OutputMode::Auto.headphones_flag(7), 7);
+        assert_eq!(OutputMode::Headphones.headphones_flag(0), 1);
+        assert_eq!(OutputMode::HomeTheater.headphones_flag(1), 0);
+        assert!(OutputMode::Auto.allows_stereo_retry());
+        assert!(OutputMode::Headphones.allows_stereo_retry());
+        assert!(!OutputMode::HomeTheater.allows_stereo_retry());
+    }
+
+    #[test]
+    fn force_stereo_override_restores_the_title_flag() {
+        let mut flag = 1u8;
+        let flag_ptr = &mut flag as *mut u8;
+        let result = unsafe {
+            with_force_stereo_value(flag_ptr, 0, || {
+                assert_eq!(unsafe { flag_ptr.read_volatile() }, 0);
+                7
+            })
+        };
+        assert_eq!(result, 7);
+        assert_eq!(flag, 1);
     }
 
     #[test]

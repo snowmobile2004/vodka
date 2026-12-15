@@ -1,0 +1,58 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "13 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge latest upstream into a sync branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/skuza-oss/vodka.git
+          git fetch upstream main
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Upstream is already included in the default branch."
+            exit 0
+          fi
+
+          git switch --force-create sync/upstream-main
+          if ! git merge --no-ff --no-edit upstream/main; then
+            echo "::error::Upstream changes conflict with the fork. Resolve the conflicts manually."
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+
+          git push --force origin sync/upstream-main:refs/heads/sync/upstream-main
+
+          existing_pr="$(gh pr list --state open --head sync/upstream-main --json number --jq '.[0].number // empty')"
+          if [ -z "$existing_pr" ]; then
+            gh pr create \
+              --base main \
+              --head sync/upstream-main \
+              --title "Sync upstream skuza-oss/vodka" \
+              --body "Merge the latest \`skuza-oss/vodka:main\` into this fork. Review the upstream changes and resolve any conflicts before merging."
+          else
+            echo "Updated existing upstream sync PR #${existing_pr}."
+          fi

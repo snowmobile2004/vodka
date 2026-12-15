@@ -36,6 +36,10 @@ If a PlayStation controller does not respond, install **SDL3** under **Runtimes*
 
 If the mouse pointer stays visible while you use a controller, try setting `LARP_HIDE_PAD_CURSOR=1`. You can also edit `bindings.ini` during play. The game reloads saved changes automatically.
 
+### Spatial audio
+
+VODKA passes the game's spatial-audio stream to Windows Spatial Audio. In **Settings → Game & Paths → Spatial audio output profile**, choose **Automatic** to follow the selected Windows playback device, **Headphones** to request the game's headphone spatial mix, or **Home theater** to request its speaker/multichannel mix. Configure **Dolby Atmos for Headphones**, **Dolby Atmos for home theater**, or **Windows Sonic** for that playback device in Windows Sound settings; VODKA does not install Dolby components or encode an Atmos bitstream. The setting takes effect after restarting the game.
+
 ### GUI launcher
 
 Keep `vodka-launcher.exe` beside `vodka.exe`. Start on **Play**, choose your game folder and install the recommended files under **Runtimes**. Use **Repair** for files that fail verification. Set graphics options on **Play** and remap keys in **Settings → Controls**. Changes save automatically. If the launcher reports a missing Microsoft Edge WebView2 Runtime, install or repair the Evergreen Runtime and reopen the launcher. The `vodka.exe` command line works without WebView2.

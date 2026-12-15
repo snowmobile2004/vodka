@@ -62,6 +62,7 @@ export interface LaunchOptions {
   weatherFix: boolean
   gpuCrashDiagnostics: boolean
   dsInput: 'auto' | 'native' | 'sdl'
+  spatialAudioMode: 'auto' | 'headphones' | 'home-theater'
   dsTriggers: boolean
   dsTriggerStrength: string
   dsLightbar: string
