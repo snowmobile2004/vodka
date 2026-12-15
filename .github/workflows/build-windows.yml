@@ -34,12 +34,15 @@ jobs:
 
       - name: Ensure NSIS is installed
         run: |
-          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+          $nsisDir = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          $makensis = Join-Path $nsisDir 'makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) {
             choco install nsis --yes --no-progress
           }
-          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) {
             throw 'NSIS was not found after installation.'
           }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $nsisDir
 
       - name: Build and package Windows app
         run: .\scripts\build-release.ps1
