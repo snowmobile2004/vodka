@@ -355,7 +355,8 @@ mod win_probe {
 
     use super::{
         CandidateInfo, FORCE_STEREO_ADDR, SpatialInitFn, SpatialStep,
-        headphones_flag_for_form_factor, rank_fallback_candidates, retry_with_force_stereo,
+        headphones_flag_for_form_factor, output_mode, rank_fallback_candidates,
+        retry_with_force_stereo,
     };
 
     /// `PKEY_Device_FriendlyName`.
